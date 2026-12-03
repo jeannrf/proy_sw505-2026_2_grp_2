@@ -1,0 +1,26 @@
+# Secretos y certificados
+deploy/.env
+deploy/nginx/certs/*
+!deploy/nginx/certs/.gitkeep
+deploy/backups/
+*.zip
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Node
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Editor
+.vscode/
+.idea/

@@ -1,0 +1,138 @@
+# SiMuLiF - Despliegue con Docker Compose
+# Uso: cd deploy && cp .env.example .env && docker compose up -d --build
+# Desarrollo (MailHog y puertos de las BD publicados):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile dev up -d --build
+name: simulif
+
+x-api-env: &api-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+  MONGO_URL: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+  MINIO_ENDPOINT: minio:9000
+  SMTP_HOST: mailhog
+  TZ: America/Lima
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: America/Lima
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../database/sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+    networks: [backend]
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+      MONGO_INITDB_DATABASE: licencias_nosql
+    volumes:
+      - mongodata:/data/db
+      - ../database/mongo:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      retries: 10
+    networks: [backend]
+
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z  # fork comunitario de MinIO (las imágenes oficiales salieron de Docker Hub)
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      retries: 10
+    networks: [backend]
+
+  minio-init:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z  # misma imagen: incluye el cliente mc
+    depends_on:
+      minio: { condition: service_healthy }
+    user: "0"
+    environment:
+      MC_CONFIG_DIR: /tmp/.mc
+    entrypoint: >
+      /bin/sh -c "
+      for i in 1 2 3 4 5 6 7 8 9 10; do
+        mc alias set local http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} && break; sleep 2;
+      done &&
+      mc mb --ignore-existing local/expedientes local/inspecciones local/emitidos &&
+      (mc anonymous set none local/expedientes local/inspecciones local/emitidos || true) &&
+      echo 'Buckets listos'"
+    networks: [backend]
+
+  api:
+    build: ../backend
+    restart: unless-stopped
+    env_file: .env
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+      minio-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 10s
+      retries: 6
+    networks: [backend]
+
+  scheduler:
+    build: ../backend
+    restart: unless-stopped
+    command: ["python", "-m", "app.scheduler"]
+    env_file: .env
+    environment: *api-env
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [backend]
+
+  frontend:
+    build: ../frontend
+    restart: unless-stopped
+    networks: [backend]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      api: { condition: service_healthy }
+      frontend: { condition: service_started }
+    networks: [frontend, backend]
+
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    profiles: ["dev"]
+    ports:
+      - "8025:8025"
+    networks: [backend]
+
+volumes:
+  pgdata:
+  mongodata:
+  miniodata:
+
+networks:
+  frontend:
+  backend:

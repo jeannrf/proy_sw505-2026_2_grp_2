@@ -39,6 +39,56 @@ Se basa en la Ley N.° 28976, Ley Marco de Licencia de Funcionamiento, y en el R
 | Jose Antonio Arredondo Tomairo | Desarrollador full stack, responsable del modelo lógico, los casos de uso del sistema y la planificación | 4. Modelo lógico de datos<br>5. Diseño: casos de uso del sistema<br>8. Plan de implementación |
 | Jeanpier Alexander Robles Fabian | Desarrollador full stack, responsable de la base de datos, la arquitectura y el despliegue | 6. Modelo físico de datos<br>7. Diseño de arquitectura<br>9. Guía de despliegue y operaciones |
 
+## Cómo ejecutar
+
+Requisitos: Docker Engine 24+ con Docker Compose v2, OpenSSL y 4 GB de RAM libres. El usuario debe poder usar Docker sin `sudo` (`sudo usermod -aG docker $USER` y volver a iniciar sesión).
+
+```bash
+make env      # crea deploy/.env desde deploy/.env.example (cambiar contraseñas y JWT_SECRET)
+make certs    # certificado TLS autofirmado para Nginx (solo la primera vez)
+make up       # construye y levanta todos los contenedores
+make ps       # todos deben estar "healthy" o "running"
+curl -k https://localhost/api/health
+```
+
+Abrir <https://localhost> (aceptar el certificado autofirmado). La documentación de la API está en <http://localhost:8000/api/docs> en modo desarrollo (`make dev`, que además publica los puertos de las bases de datos y levanta MailHog en <http://localhost:8025>).
+
+**Usuarios de prueba** (contraseña `Simulif2026!`): `mesapartes@simulif.pe`, `evaluador@simulif.pe`, `inspector@simulif.pe`, `inspector2@simulif.pe`, `jefe@simulif.pe` y `admin@simulif.pe`. Los solicitantes crean su cuenta desde «Crear cuenta».
+
+**Datos simulados para la demo:**
+
+| Servicio | Regla |
+|---|---|
+| RENIEC | Cualquier DNI de 8 dígitos existe, salvo los que terminan en `000` |
+| SUNAT | RUC de 11 dígitos que empieza en 10 o 20; si termina en `0` está de BAJA y si termina en `9` está NO HABIDO |
+| Pasarela de pago | Se rechazan las tarjetas que terminan en `0000` |
+
+**Reiniciar desde cero:** `make reset` (borra todos los datos) y luego `make up`.
+
+### Desarrollo sin reconstruir imágenes
+
+```bash
+make dev                                   # bases de datos y API en contenedores
+cd backend && python -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/pytest                           # pruebas unitarias con cobertura
+cd ../frontend && npm install && npm run dev   # http://localhost:5173 (proxy /api → :8000)
+```
+
+## Estructura del código
+
+| Carpeta | Contenido |
+|---|---|
+| [`backend/app/presentacion`](backend/app/presentacion) | Routers FastAPI y esquemas Pydantic (capa 1) |
+| [`backend/app/seguridad`](backend/app/seguridad) | JWT, bcrypt y RBAC (capa 2, junto con Nginx) |
+| [`backend/app/negocio`](backend/app/negocio) | Dominio (máquina de estados, riesgo, calendario hábil, requisitos), casos de uso, bus de eventos y puertos (capa 3) |
+| [`backend/app/integracion`](backend/app/integracion) | Adaptadores simulados de RENIEC, SUNAT, pago y correo (capa 4) |
+| [`backend/app/datos`](backend/app/datos) | Modelos SQLAlchemy y acceso a MongoDB (capa 5) |
+| [`backend/app/documentos`](backend/app/documentos) | MinIO, SHA-256 y PDF con QR (capa 6) |
+| [`backend/app/observabilidad`](backend/app/observabilidad) | Logs JSON con `correlation_id`, bitácora y auditoría (capa 7) |
+| [`frontend/src`](frontend/src) | SPA React + TypeScript: portal del solicitante, bandejas, panel, administración y consulta pública |
+| [`database`](database) | Scripts de PostgreSQL y MongoDB (esquema y semilla) |
+| [`deploy`](deploy) | Docker Compose, Nginx, variables de entorno y respaldo |
+
 ## Documentación
 
 Los entregables están en la carpeta [`Documentos`](Documentos):
