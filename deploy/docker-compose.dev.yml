@@ -1,0 +1,11 @@
+# Override de desarrollo: publica los puertos de las bases de datos y de la API
+# para trabajar con `uvicorn --reload` y `npm run dev` fuera de Docker.
+services:
+  postgres:
+    ports: ["5432:5432"]
+  mongo:
+    ports: ["27017:27017"]
+  minio:
+    ports: ["9000:9000", "9001:9001"]
+  api:
+    ports: ["8000:8000"]
